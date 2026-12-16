@@ -303,7 +303,7 @@ def test_stateless_lifespan_runs_once_for_two_requests(monkeypatch) -> None:
 
 
 def test_empty_transport_selects_stdio(monkeypatch) -> None:
-    """A set-but-empty or whitespace LAWMATICS_MCP_TRANSPORT means stdio (F3)."""
+    """A set-but-empty or whitespace LAWMATICS_MCP_TRANSPORT means stdio."""
     ran: list[str] = []
     monkeypatch.setattr(server.mcp, "run", lambda *args, **kwargs: ran.append("stdio"))
     for value in ("", "   "):
@@ -314,7 +314,7 @@ def test_empty_transport_selects_stdio(monkeypatch) -> None:
 
 
 def test_empty_host_yields_loopback_and_never_reaches_uvicorn(monkeypatch) -> None:
-    """A set-but-empty or whitespace LAWMATICS_MCP_HOST means 127.0.0.1 (F4)."""
+    """A set-but-empty or whitespace LAWMATICS_MCP_HOST means 127.0.0.1."""
     monkeypatch.delenv("LAWMATICS_MCP_ALLOWED_HOSTS", raising=False)
     for value in ("", "   "):
         monkeypatch.setenv("LAWMATICS_MCP_HOST", value)
@@ -323,7 +323,7 @@ def test_empty_host_yields_loopback_and_never_reaches_uvicorn(monkeypatch) -> No
 
 
 def test_uppercase_localhost_host_is_not_loopback(monkeypatch) -> None:
-    """_host() keeps spelling; LOCALHOST is non-loopback and fails closed (F7)."""
+    """_host() keeps spelling; LOCALHOST is non-loopback and fails closed."""
     monkeypatch.setenv("LAWMATICS_MCP_HOST", "LOCALHOST")
     monkeypatch.delenv("LAWMATICS_MCP_ALLOWED_HOSTS", raising=False)
     assert server._host() == "LOCALHOST"
@@ -332,7 +332,7 @@ def test_uppercase_localhost_host_is_not_loopback(monkeypatch) -> None:
 
 
 def test_import_succeeds_with_missing_distribution() -> None:
-    """Import must survive when the lawmatics distribution is not installed (F8)."""
+    """Import must survive when the lawmatics distribution is not installed."""
     repo_root = Path(__file__).resolve().parent.parent
     code = (
         "import importlib.metadata\n"

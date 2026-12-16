@@ -164,13 +164,18 @@ def test_cacheable_results_are_complete_private_and_deterministic() -> None:
     assert first_names == second_names
     assert len(first_names) == 36
     assert all(tool["inputSchema"]["type"] == "object" for tool in first_tools["tools"])
-    assert len(prompts["prompts"]) == 3
+    assert len(prompts["prompts"]) == 5
     assert [item["uri"] for item in resources["resources"]] == [
         "lawmatics://users",
         "lawmatics://custom-fields",
+        "lawmatics://capabilities",
+        "lawmatics://guide/workflows",
+        "lawmatics://reference/safety",
         "lawmatics://security-notes",
     ]
-    assert templates["resourceTemplates"] == []
+    assert [t["uriTemplate"] for t in templates["resourceTemplates"]] == [
+        "lawmatics://schema/{entity}"
+    ]
 
 
 def test_list_tool_schemas_enforce_pages_and_expose_supported_sorting() -> None:
@@ -231,7 +236,10 @@ def test_resource_read_and_tool_result_have_modern_result_fields(monkeypatch) ->
     tool_result = _result(tool)
     assert tool_result["resultType"] == "complete"
     assert tool_result["isError"] is False
-    assert tool_result["structuredContent"] == {"data": [{"id": "open"}]}
+    assert tool_result["structuredContent"] == {
+        "data": [{"id": "open"}],
+        "meta": {"returned": 1, "requested_limit": None, "has_more": None},
+    }
 
 
 def test_resource_not_found_uses_invalid_params() -> None:
