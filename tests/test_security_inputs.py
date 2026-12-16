@@ -1,4 +1,4 @@
-"""Offline reproductions of PUBLIC6 findings through real MCP/setup boundaries."""
+"""Check write validation, private storage and the OAuth callback offline."""
 
 import asyncio
 import os

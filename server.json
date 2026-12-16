@@ -1,0 +1,83 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.rosenadvertising/lawmatics-mcp",
+  "title": "Lawmatics",
+  "description": "Manage Lawmatics matters, contacts, tasks, events, notes and intake forms.",
+  "repository": {
+    "url": "https://github.com/RosenAdvertising/lawmatics-mcp",
+    "source": "github"
+  },
+  "version": "0.2.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "lawmatics-mcp",
+      "version": "0.2.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "LAWMATICS_ACCESS_TOKEN",
+          "description": "Access token saved by Lawmatics OAuth setup.",
+          "isRequired": true,
+          "isSecret": true
+        },
+        {
+          "name": "LAWMATICS_CLIENT_ID",
+          "description": "Developer app ID used during setup.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_CLIENT_SECRET",
+          "description": "Developer app secret used during setup.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "LAWMATICS_REDIRECT_URI",
+          "description": "Loopback callback registered with the developer app.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_MCP_CONFIG_DIR",
+          "description": "Directory containing the private OAuth file.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_MCP_TRANSPORT",
+          "description": "Choose stdio or streamable-http.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_MCP_HOST",
+          "description": "HTTP bind address. Defaults to loopback.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "PORT",
+          "description": "HTTP port. Defaults to 8080.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_MCP_ALLOWED_HOSTS",
+          "description": "Comma-separated hosts required off loopback.",
+          "isRequired": false,
+          "isSecret": false
+        },
+        {
+          "name": "LAWMATICS_MCP_ALLOWED_ORIGINS",
+          "description": "Comma-separated browser origins for HTTP.",
+          "isRequired": false,
+          "isSecret": false
+        }
+      ]
+    }
+  ]
+}

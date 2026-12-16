@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import asyncio
 import json
-import re
 from typing import Any, cast
 from unittest.mock import Mock
 
@@ -10,6 +9,7 @@ import pytest
 import requests
 from mcp.shared.exceptions import MCPError
 from mcp_types import CallToolRequestParams, ReadResourceRequestParams
+from test_gold_standard_contract import citations
 
 from lawmatics_mcp import server
 
@@ -59,7 +59,7 @@ def test_server_imports_and_registers_all_36_tools():
     }
 
 
-def test_server_registers_exactly_three_resources_and_prompts():
+def test_server_registers_expected_resources_and_prompts():
     resources = asyncio.run(server.mcp.list_resources())
     prompts = asyncio.run(server.mcp.list_prompts())
 
@@ -67,11 +67,16 @@ def test_server_registers_exactly_three_resources_and_prompts():
         ("lawmatics://users", "application/json"),
         ("lawmatics://custom-fields", "application/json"),
         ("lawmatics://security-notes", "text/markdown"),
+        ("lawmatics://capabilities", "application/json"),
+        ("lawmatics://guide/workflows", "text/markdown"),
+        ("lawmatics://reference/safety", "text/markdown"),
     }
     assert {prompt.name for prompt in prompts} == {
         "triage_new_leads",
         "review_pipeline_health",
         "sweep_stale_follow_ups",
+        "web_form_lead_review",
+        "duplicate_prospect_check",
     }
 
 
@@ -90,43 +95,43 @@ def _call_tool(name: str, arguments: dict | None = None):
             401,
             {},
             {},
-            "Lawmatics authentication was rejected or expired. Reauthorize with lawmatics-mcp-setup.",
+            "AUTH_FAILED: Lawmatics authentication was rejected or expired. Reauthorize with lawmatics-mcp-setup.",
         ),
         (
             403,
             {},
             {},
-            "Lawmatics access denied: the connected account lacks permission for this action (or the authorization expired; re-run lawmatics-mcp-setup if so).",
+            "PERMISSION_DENIED: Lawmatics denied access. Check account permissions or reauthorize with lawmatics-mcp-setup.",
         ),
         (
             429,
             {"Retry-After": "60"},
             {},
-            "Lawmatics rate limit reached. Retry after 60 seconds; this client does not auto-retry.",
+            "RATE_LIMITED: Lawmatics rate limit reached without automatic retries. Retry after 60 seconds.",
         ),
         (
             429,
             {"Retry-After": "999999"},
             {},
-            "Lawmatics rate limit reached. Retry after 999999 seconds; this client does not auto-retry.",
+            "RATE_LIMITED: Lawmatics rate limit reached without automatic retries. Retry after 999999 seconds.",
         ),
         (
             429,
             {"Retry-After": "1; https://attacker.invalid/token"},
             {},
-            "Lawmatics rate limit reached. Retry later; this client does not auto-retry.",
+            "RATE_LIMITED: Lawmatics rate limit reached without automatic retries. Retry later.",
         ),
         (
             404,
             {},
             {"error": "not_found"},
-            "The requested Lawmatics record was not found (HTTP 404). Check the record ID.",
+            "NOT_FOUND: No Lawmatics record found for get_current_user. Check the record ID.",
         ),
         (
             422,
             {},
             {"error": "customer person@example.test Bearer secret-token"},
-            "Lawmatics API request failed (HTTP 422): request could not be processed.",
+            "VALIDATION_ERROR: Lawmatics reported HTTP 422 (request could not be processed). Check the submitted fields against the schema.",
         ),
     ],
 )
@@ -154,7 +159,7 @@ def test_missing_credentials_returns_setup_guidance(monkeypatch):
 
     assert result.is_error is True
     assert result.content[0].text == (
-        "Lawmatics credentials are missing. Run lawmatics-mcp-setup or set LAWMATICS_ACCESS_TOKEN."
+        "AUTH_FAILED: Lawmatics credentials are missing. Run lawmatics-mcp-setup or set LAWMATICS_ACCESS_TOKEN."
     )
     assert "private detail" not in result.content[0].text
 
@@ -166,7 +171,7 @@ def test_client_validation_is_actionable_and_argument_values_are_hidden(mock_req
     assert result.is_error is True
     assert (
         result.content[0].text
-        == "Invalid arguments: sort_order must be 'asc' or 'desc'."
+        == "VALIDATION_ERROR: 'sort_order' must be one of '', 'asc', 'desc'. Check the tool's documented arguments."
     )
     assert "person@example.test" not in result.content[0].text
 
@@ -177,7 +182,7 @@ def test_pydantic_validation_does_not_echo_input_or_unknown_argument_names():
     text = result.content[0].text
 
     assert result.is_error is True
-    assert text == "Invalid arguments: 'page' must be integer >= 1."
+    assert text == "VALIDATION_ERROR: 'page' must be integer >= 1. Check the tool's documented arguments."
     assert sentinel not in text
     assert "attacker-key" not in text
 
@@ -244,7 +249,7 @@ def test_resource_failure_is_a_safe_protocol_error(monkeypatch, caplog, uri, lab
         )
     assert (
         str(error.value)
-        == f"Unable to read Lawmatics {label}. Check the connection and authorization."
+        == f"UPSTREAM_ERROR: Unable to read Lawmatics {label}. Check the connection and authorization."
     )
     assert sentinel not in caplog.text
     assert "Traceback" not in caplog.text
@@ -256,16 +261,32 @@ def test_resource_failure_is_a_safe_protocol_error(monkeypatch, caplog, uri, lab
         (server.triage_new_leads, {}),
         (server.review_pipeline_health, {"days_stale": 21}),
         (server.sweep_stale_follow_ups, {"days_stale": 10}),
+        (server.web_form_lead_review, {"form_uuid": "example-form"}),
+        (server.duplicate_prospect_check, {"phone": "202-555-0101"}),
     ],
 )
-def test_prompts_are_non_empty_and_reference_only_registered_tools(prompt, kwargs):
+def test_prompts_reference_registered_tools_and_bind_required_arguments(prompt, kwargs):
+    tools = asyncio.run(server.mcp.list_tools())
+    schemas = {tool.name: tool.input_schema for tool in tools}
     text = prompt(**kwargs)
-    registered_tools = {tool.name for tool in asyncio.run(server.mcp.list_tools())}
-    referenced_tools = set(re.findall(r"`([a-z][a-z0-9_]*)`", text))
-
     assert text.strip()
-    assert referenced_tools
-    assert referenced_tools <= registered_tools
+    assert citations(text, schemas, kwargs, prompt.__name__)
+
+
+@pytest.mark.parametrize(
+    ("example", "missing"),
+    [
+        ("get_form()", "form_uuid"),
+        ("list_form_entries(page=1)", "form_uuid"),
+        ("submit_form(form_uuid=<form UUID>)", "fields"),
+        ("create_task(taskable_id=<prospect ID>)", "name"),
+    ],
+)
+def test_incomplete_workflow_calls_are_rejected(example, missing):
+    tools = asyncio.run(server.mcp.list_tools())
+    schemas = {tool.name: tool.input_schema for tool in tools}
+    with pytest.raises(AssertionError, match=f"missing {missing}"):
+        citations(example, schemas, (), "workflow")
 
 
 @pytest.mark.parametrize(
@@ -273,15 +294,15 @@ def test_prompts_are_non_empty_and_reference_only_registered_tools(prompt, kwarg
     [
         (
             {"code": "validation_error", "message": "private@example.test"},
-            "Lawmatics API request failed (HTTP 422): request parameters were invalid.",
+            "VALIDATION_ERROR: Lawmatics reported HTTP 422 (request parameters were invalid). Check the submitted fields against the schema.",
         ),
         (
             {"error": {"code": "conflict"}},
-            "Lawmatics API request failed (HTTP 422): the request conflicts with the current record.",
+            "VALIDATION_ERROR: Lawmatics reported HTTP 422 (the request conflicts with the current record). Check the submitted fields against the schema.",
         ),
         (
             {"code": ["private@example.test"], "error": {"code": {"secret": "value"}}},
-            "Lawmatics API request failed (HTTP 422): request could not be processed.",
+            "VALIDATION_ERROR: Lawmatics reported HTTP 422 (request could not be processed). Check the submitted fields against the schema.",
         ),
     ],
 )
@@ -298,11 +319,11 @@ def test_http_reason_allowlist_and_malformed_codes(mock_requests, body, expected
     [
         (
             requests.Timeout,
-            "Lawmatics request timed out. Retry the read when the service is available.",
+            "TIMEOUT: Lawmatics request timed out. Retry the read when the service is available.",
         ),
         (
             requests.ConnectionError,
-            "Could not connect to Lawmatics. Check connectivity, then retry the read.",
+            "UPSTREAM_ERROR: Could not connect to Lawmatics. Check connectivity, then retry the read.",
         ),
         (ValueError, "Error executing tool get_current_user"),
     ],
@@ -326,11 +347,11 @@ def test_transport_failure_and_unknown_valueerror(
     [
         (
             requests.Timeout,
-            "Lawmatics request timed out. The outcome is unknown; check whether the change completed before retrying.",
+            "TIMEOUT: Lawmatics request timed out. The outcome is unknown. Check whether the change completed before retrying.",
         ),
         (
             requests.ConnectionError,
-            "Could not connect to Lawmatics. The outcome is unknown; check whether the change completed before retrying.",
+            "UPSTREAM_ERROR: Could not connect to Lawmatics. The outcome is unknown. Check whether the change completed before retrying.",
         ),
     ],
 )
@@ -354,7 +375,7 @@ def test_sdk_validation_error_does_not_echo_hostile_value():
     sentinel = "SCHEMA-SECRET https://evil.test/?key=abc"
     result = _call_tool("list_users", {"page": sentinel})
     assert result.is_error is True
-    assert result.content[0].text == "Invalid arguments: 'page' must be integer >= 1."
+    assert result.content[0].text == "VALIDATION_ERROR: 'page' must be integer >= 1. Check the tool's documented arguments."
     assert sentinel not in result.content[0].text
 
 
@@ -379,11 +400,11 @@ def test_unexpected_tool_error_with_known_nested_cause_stays_masked(monkeypatch)
     [
         (
             {"estimated_value_cents": "private@example.test"},
-            "Invalid arguments: 'estimated_value_cents' must be integer or null.",
+            "VALIDATION_ERROR: 'estimated_value_cents' must be integer or null. Check the tool's documented arguments.",
         ),
         (
             {"extra_fields": "private@example.test"},
-            "Invalid arguments: 'extra_fields' must be object or null.",
+            "VALIDATION_ERROR: 'extra_fields' must be object or null. Check the tool's documented arguments.",
         ),
     ],
 )

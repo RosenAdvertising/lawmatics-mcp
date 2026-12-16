@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Lawmatics API client for confirmed v0.1 MCP operations."""
+"""Lawmatics API client for CRM and intake operations."""
 
 from __future__ import annotations
 
@@ -59,6 +59,7 @@ class LawmaticsValidationError(ToolError, ValueError):
         super().__init__(safe_message)
 
 
+REQUEST_TIMEOUT = 30
 BASE_URL = "https://api.lawmatics.com/v1"
 TOKEN_URL = "https://api.lawmatics.com/oauth/token"
 AUTHORIZE_URL = "https://app.lawmatics.com/oauth/authorize"
@@ -309,7 +310,8 @@ class LawmaticsClient:
             params=params,
             json=json_body,
             headers=headers,
-            timeout=30,
+            timeout=REQUEST_TIMEOUT,
+            allow_redirects=False,
         )
         if resp.status_code in (401, 403):
             logger.warning(
@@ -325,7 +327,7 @@ class LawmaticsClient:
             raise LawmaticsRateLimitError(resp.headers.get("Retry-After"))
         if resp.status_code == 204:
             return {"success": True}
-        if not resp.ok:
+        if not resp.ok or 300 <= resp.status_code < 400:
             logger.warning(
                 "Lawmatics API request rejected: status=%s method=%s",
                 resp.status_code,
@@ -426,6 +428,8 @@ class LawmaticsClient:
             }
         )
         if extra_fields:
+            if body.keys() & extra_fields.keys():
+                _reject("extra_fields must not override named matter fields")
             body.update(_compact(extra_fields))
         if not body:
             raise LawmaticsValidationError("Supply at least one matter field.")
@@ -782,6 +786,10 @@ class LawmaticsClient:
         utm_campaign: str = "",
         referring_url: str = "",
     ) -> dict[str, Any]:
+        if not fields:
+            _reject("fields requires at least one form answer")
+        if fields.keys() & {"utm_source", "utm_campaign", "referring_url"}:
+            _reject("fields must not contain tracking parameters")
         body = dict(fields)
         body.update(
             _compact(
